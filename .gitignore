@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+release/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Archives
+*.7z
+*.zip
+
+# OS / editor
+Thumbs.db
+.DS_Store

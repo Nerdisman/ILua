@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ILua</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2314141f'/%3E%3Ccircle cx='12' cy='12' r='6.4' fill='%23e8c37a'/%3E%3Ccircle cx='14.2' cy='13.9' r='5.6' fill='%23201c38'/%3E%3Ccircle cx='17.2' cy='7.4' r='1.15' fill='%237aa5f5'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#121214">
+<meta name="description" content="ILua 桌面端 Lua IDE：多项目资源管理、语法高亮、代码大纲、浏览器内运行、浮动检视面板">
+<!-- CodeMirror 6 + Lua 语言（CDN ESM，桌面端打包后由本地 dist 提供） -->
+<script type="importmap">
+{
+  "imports": {
+    "@codemirror/state": "https://esm.sh/@codemirror/state@6.4.1",
+    "@codemirror/view": "https://esm.sh/@codemirror/view@6.29.0?external=@codemirror/state,@lezer/common",
+    "@codemirror/language": "https://esm.sh/@codemirror/language@6.10.3?external=@codemirror/state,@codemirror/view,@lezer/common,@lezer/highlight,@lezer/lr,style-mod,w3c-keyname,crelt",
+    "@codemirror/commands": "https://esm.sh/@codemirror/commands@6.5.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common",
+    "@codemirror/search": "https://esm.sh/@codemirror/search@6.5.6?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common",
+    "@codemirror/autocomplete": "https://esm.sh/@codemirror/autocomplete@6.16.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common",
+    "@replit/codemirror-vim": "https://esm.sh/@replit/codemirror-vim@6.2.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/commands,@codemirror/search,@lezer/common",
+    "@lezer/common": "https://esm.sh/@lezer/common@1.2.1",
+    "@lezer/highlight": "https://esm.sh/@lezer/highlight@1.2.0?external=@lezer/common",
+    "@lezer/lr": "https://esm.sh/@lezer/lr@1.4.1?external=@lezer/common",
+    "style-mod": "https://esm.sh/style-mod@4.1.2",
+    "w3c-keyname": "https://esm.sh/w3c-keyname@2.2.8",
+    "crelt": "https://esm.sh/crelt@1.0.6"
+  }
+}
+</script>
+<!-- Fengari：浏览器内 Lua 5.3 运行时（桌面端同样可用，离线时由本地 dist 提供） -->
+<script src="https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js"></script>
+<!-- xterm.js：Shell 终端渲染（本地打包，离线可用） -->
+<link rel="stylesheet" href="lib/xterm/xterm.css">
+<script src="lib/xterm/xterm.js"></script>
+<script src="lib/xterm/addon-fit.js"></script>
+<!-- Styles -->
+<link rel="stylesheet" href="css/styles.css?v=10">
+<style>
+  /* 内嵌字体：编辑区 = FiraCode Nerd Font Mono Semibold（离线可用） */
+  @font-face {
+    font-family: 'FiraCode Nerd Font Mono';
+    src: url('lib/fonts/FiraCodeNerdFontMono-SemiBold.ttf') format('truetype');
+    font-weight: 600;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'FiraCode Nerd Font Mono';
+    src: url('lib/fonts/FiraCodeNerdFontMono-SemiBold.ttf') format('truetype');
+    font-weight: 400;
+    font-display: swap;
+  }
+  /* 内嵌字体：界面 = Sarasa Gothic SC（子集化，GB2312 全量 + 常用符号） */
+  @font-face {
+    font-family: 'Sarasa Gothic SC';
+    src: url('lib/fonts/sarasa-ui-sc-regular-subset.ttf') format('truetype');
+    font-weight: 400;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Sarasa Gothic SC';
+    src: url('lib/fonts/sarasa-ui-sc-bold-subset.ttf') format('truetype');
+    font-weight: 700;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Sarasa Gothic SC';
+    src: url('lib/fonts/sarasa-ui-sc-regular-subset.ttf') format('truetype');
+    font-weight: 500;
+    font-display: swap;
+  }
+</style>
+<script>
+  document.documentElement.removeAttribute('data-theme');
+</script>
+</head>
+<body>
+<div class="app" id="app">
+  <!-- 自绘标题栏：应用标识 + 菜单栏 + 窗口控制按钮 -->
+  <div id="titlebar">
+    <div class="tb-brand">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#14141f"/><circle cx="12" cy="12" r="6.4" fill="#e8c37a"/><circle cx="14.2" cy="13.9" r="5.6" fill="#201c38"/><circle cx="17.2" cy="7.4" r="1.15" fill="#7aa5f5"/></svg>
+      <span class="tb-brand-name">ILua</span>
+    </div>
+    <nav class="tb-menubar" id="tb-menubar" aria-label="应用菜单"></nav>
+    <div class="tb-drag" id="tb-drag"></div>
+    <div class="tb-controls">
+      <button id="tb-min" title="最小化" aria-label="最小化"><svg viewBox="0 0 10 10" width="10" height="10"><path d="M0 5h10" stroke="currentColor" stroke-width="1.1"/></svg></button>
+      <button id="tb-max" title="最大化" aria-label="最大化"><svg class="ic-max" viewBox="0 0 10 10" width="10" height="10"><rect x="0.6" y="0.6" width="8.8" height="8.8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><svg class="ic-restore" style="display:none" viewBox="0 0 10 10" width="10" height="10"><path d="M2.5 2.5V0.6h6.9v6.9H7.5" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="0.6" y="2.5" width="6.9" height="6.9" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
+      <button id="tb-close" title="关闭" aria-label="关闭"><svg viewBox="0 0 10 10" width="10" height="10"><path d="M0.8 0.8l8.4 8.4M9.2 0.8L0.8 9.2" stroke="currentColor" stroke-width="1.1"/></svg></button>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="main-content">
+    <!-- Activity Bar -->
+    <div class="activity-bar" id="activity-bar">
+      <div class="activity-group">
+        <button class="activity-item active" id="act-explorer" title="资源管理器（Alt+E）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </button>
+        <button class="activity-item" id="act-search" title="搜索（Ctrl+Shift+F）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        </button>
+        <button class="activity-item" id="act-outline" title="大纲">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+        </button>
+        <button class="activity-item" id="act-console" title="控制台（Alt+R）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
+        </button>
+        <button class="activity-item" id="act-shell" title="Shell 终端（接入系统 PowerShell）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 9l2 3-2 3M13 15h4"/></svg>
+        </button>
+        <button class="activity-item" id="act-snippets" title="代码片段">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.1 2.1-2-2z"/></svg>
+        </button>
+        <button class="activity-item" id="act-docs" title="Lua 文档">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        </button>
+        <button class="activity-item" id="act-codemap" title="运行监视">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7.3l8.7 5 8.7-5M12 22V12"/></svg>
+        </button>
+        <button class="activity-item" id="act-git" title="Git 版本控制">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 9v6M18 9a4 4 0 0 1-4 4H9"/></svg>
+        </button>
+        <button class="activity-item" id="act-patterntest" title="Lua 模式测试">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/><path d="M8 11h6M11 8v6"/></svg>
+        </button>
+        <button class="activity-item" id="act-codestats" title="代码统计">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+        </button>
+      </div>
+      <div class="activity-group">
+        <button class="activity-item" id="act-palette" title="命令面板（Ctrl+K）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3z"/></svg>
+        </button>
+        <button class="activity-item" id="act-settings" title="设置（Alt+S）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Sidebar Primary: 资源管理器（可停靠 / 可浮动，支持多项目并存） -->
+    <aside class="sidebar-primary" id="sidebar-primary" data-float-id="explorer">
+      <div class="sidebar-header">
+        <h3>资源管理器</h3>
+        <button class="btn btn-sm btn-icon" id="btn-open-folder" title="打开文件夹（添加项目）"><svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg></button>
+        <button class="btn btn-sm btn-icon" id="btn-new-file" title="新建文件"><svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 12v6M9 15h6"/></svg></button>
+        <button class="btn btn-sm btn-icon" id="btn-float-explorer" title="切换为浮动窗口"><svg class="ui-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><line x1="1.5" y1="5" x2="14.5" y2="5"/><path d="M4.5 9.5h3M4.5 12h5"/></svg></button>
+        <button class="btn btn-sm btn-icon" id="btn-collapse-primary" title="收起侧栏">«</button>
+      </div>
+      <div class="explorer-toolbar">
+        <input class="form-control shelf-search" id="file-search" placeholder="按名称筛选...">
+      </div>
+      <div class="sidebar-body">
+        <div class="file-tree" id="file-tree"></div>
+      </div>
+    </aside>
+
+    <!-- Editor Area -->
+    <main class="editor-area" id="editor-area">
+      <div class="tab-bar" id="tab-bar"></div>
+      <div class="editor-toolbar">
+        <button class="btn btn-sm btn-primary" id="btn-run" title="运行当前文件（F5）"><svg class="ui-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l14 8-14 8z"/></svg> 运行</button>
+        <button class="btn btn-sm" id="btn-format" title="格式化"><svg class="ui-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h12M3 18h18"/></svg> 格式化</button>
+        <span class="breadcrumb" id="breadcrumb" style="margin-left:auto;">未打开文件</span>
+      </div>
+      <div class="editor-body">
+        <div id="editor-placeholder" class="empty-state">
+          <div class="empty-state-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
+          </div>
+          <div class="empty-state-title">开始你的 Lua 开发</div>
+          <div class="empty-state-desc">打开文件夹或文件开始编辑，或使用 Ctrl+K 打开命令面板</div>
+          <div class="empty-state-actions">
+            <button class="btn btn-primary" id="placeholder-open-folder"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg> 打开文件夹</button>
+            <button class="btn" id="placeholder-open-file">打开文件</button>
+            <button class="btn" id="placeholder-demo">加载演示项目</button>
+            <button class="btn" id="placeholder-command">Ctrl+K</button>
+          </div>
+          <div class="welcome-features">
+            <div class="wf-card"><span class="wf-ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg></span><span class="wf-t">多项目工作区</span><span class="wf-d">同时管理多个 Lua 项目根目录，自由切换</span></div>
+            <div class="wf-card"><span class="wf-ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3L2 12h3v8h14v-8h3L12 3z"/><path d="M9 15h6M12 12v6"/></svg></span><span class="wf-t">Lua 语法高亮</span><span class="wf-d">完整 Lua 5.3 词法着色，支持 table / metatable / coroutine</span></div>
+            <div class="wf-card"><span class="wf-ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg></span><span class="wf-t">浏览器内运行</span><span class="wf-d">Fengari 引擎在浏览器中执行 Lua 5.3，无需本地安装</span></div>
+            <div class="wf-card"><span class="wf-ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 8h8M8 12h5M8 16h6"/></svg></span><span class="wf-t">命令面板</span><span class="wf-d">Ctrl+K 一键呼出，模糊搜索所有功能与命令</span></div>
+            <div class="wf-card"><span class="wf-ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.1 2.1-2-2z"/></svg></span><span class="wf-t">Lua 代码片段</span><span class="wf-d">内置常用 Lua 模板：function / for / if / require / class</span></div>
+            <div class="wf-card"><span class="wf-ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span><span class="wf-t">标准库文档</span><span class="wf-d">内置 string / table / io / math 等 Lua API 速查手册</span></div>
+          </div>
+          <div class="welcome-quickstart">
+            <div class="wq-title">快速开始</div>
+            <div class="wq-grid">
+              <div class="wq-item">
+                <code class="wq-code">local M = {}<br>function M.hello()<br>&nbsp;&nbsp;print("Hello, Lua!")<br>end<br>return M</code>
+                <span class="wq-label">模块模式</span>
+              </div>
+              <div class="wq-item">
+                <code class="wq-code">local t = {a=1, b=2}<br>for k, v in pairs(t) do<br>&nbsp;&nbsp;print(k, v)<br>end</code>
+                <span class="wq-label">表遍历</span>
+              </div>
+              <div class="wq-item">
+                <code class="wq-code">local co = coroutine.create(<br>&nbsp;&nbsp;function()<br>&nbsp;&nbsp;&nbsp;&nbsp;coroutine.yield("pause")<br>&nbsp;&nbsp;end<br>)<br>print(coroutine.resume(co))</code>
+                <span class="wq-label">协程</span>
+              </div>
+            </div>
+          </div>
+          <div class="empty-state-tips">
+            <span><kbd>Ctrl</kbd>+<kbd>S</kbd> 保存</span>
+            <span><kbd>F5</kbd> 运行</span>
+            <span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 检索</span>
+            <span><kbd>Ctrl</kbd>+<kbd>/</kbd> 注释切换</span>
+            <span><kbd>Ctrl</kbd>+<kbd>K</kbd> 命令面板</span>
+            <span><kbd>F12</kbd> 跳转到定义</span>
+            <span><kbd>Alt</kbd>+<kbd>G</kbd> Git 面板</span>
+            <span><kbd>Alt</kbd>+<kbd>R</kbd> 控制台</span>
+          </div>
+        </div>
+        <div id="editor-host" style="display:none; height: 100%;"></div>
+      </div>
+    </main>
+
+    <!-- Floating Status Bar -->
+    <div class="status-bar" id="status-bar">
+      <span class="sb-brand" title="ILua">ILua</span>
+      <span class="sb-version" id="sb-version" title="当前版本">v0.1.0</span>
+      <span class="divider"></span>
+      <span id="save-status" class="save-chip" style="color: var(--success);">✓ 已保存</span>
+      <span class="divider"></span>
+      <span class="sb-run" id="sb-run" title="Lua 运行时"><svg class="ui-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg> Lua 5.3</span>
+      <span class="divider"></span>
+      <span id="sb-errors" title="错误数">0 错误</span>
+      <span class="divider"></span>
+      <span id="sb-diag" title="Lua 结构诊断" style="color:var(--success)">结构正常</span>
+      <span class="divider"></span>
+      <span id="sb-cursor" title="光标位置">行 1, 列 1</span>
+      <span class="divider"></span>
+      <span id="sb-lines" title="总行数">0 行</span>
+      <span class="divider"></span>
+      <span class="hide-narrow" id="sb-indent" title="缩进">空格: 2</span>
+      <span class="divider hide-narrow"></span>
+      <span class="hide-narrow">UTF-8</span>
+      <span class="divider"></span>
+      <span class="status-mode" id="status-mode" title="当前模式"><svg class="ui-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg> Lua</span>
+      <span class="divider"></span>
+      <button class="btn btn-sm btn-icon sb-btn" id="sb-shortcuts" title="快捷键大全（F1）">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M5 6.5h.01M8 6.5h.01M11 6.5h.01M6 10h4"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Floating Inspector Panels（拆分为多个独立浮动小面板）===== -->
+<div class="float-panel-view" id="float-outline" data-float-id="outline" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+    <span class="fp-title">大纲</span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" data-refresh="outline" title="刷新"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="outline" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body">
+    <div class="outline-empty" id="outline-empty">打开 .lua 文件后，此处显示函数与局部变量大纲</div>
+    <div class="outline-list" id="outline-list"></div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<div class="float-panel-view" id="float-console" data-float-id="console" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
+    <span class="fp-title">控制台</span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" data-clear-console title="清空"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="console" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body">
+    <div class="console-body" id="console-body"></div>
+    <div class="console-input-wrap">
+      <span class="console-prompt">&gt;</span>
+      <input class="console-input" id="console-input" placeholder="输入 Lua 表达式并回车（如 print(1+2)）" autocomplete="off" spellcheck="false">
+    </div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<div class="float-panel-view" id="float-shell" data-float-id="shell" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 9l2 3-2 3M13 15h4"/></svg>
+    <span class="fp-title">Shell 终端</span>
+    <span class="fp-sub" id="shell-status">PowerShell · 未连接</span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" id="shell-restart" title="重启进程"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+    <button class="btn btn-sm btn-icon fp-btn" id="shell-clear" title="清空输出"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="shell" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body">
+    <div class="shell-term-wrap">
+      <div id="shell-term"></div>
+    </div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<div class="float-panel-view" id="float-snippets" data-float-id="snippets" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.1 2.1-2-2z"/></svg>
+    <span class="fp-title">代码片段</span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="snippets" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body">
+    <div class="fp-body-pad">
+      <input class="form-control" id="snippet-search" placeholder="搜索代码片段...">
+      <div class="fp-hint">点击任意片段或「插入」按钮即可插入到编辑器光标处</div>
+    </div>
+    <div class="snippet-list" id="snippet-list"></div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<div class="float-panel-view" id="float-docs" data-float-id="docs" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+    <span class="fp-title">Lua 文档</span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="docs" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body">
+    <div class="fp-body-pad">
+      <input class="form-control" id="docs-search" placeholder="查找 Lua 标准库...">
+      <div class="fp-hint">点击条目展开用法说明与示例，可一键插入代码</div>
+    </div>
+    <div class="docs-list" id="docs-list"></div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<div class="float-panel-view" id="float-codemap" data-float-id="codemap" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7.3l8.7 5 8.7-5M12 22V12"/></svg>
+    <span class="fp-title">运行监视</span>
+    <span class="fp-sub">chunk · VM · 内存 · 模块</span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" data-refresh="codemap" title="刷新"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="codemap" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body codemap-body">
+    <div class="runtime-summary" id="runtime-summary"></div>
+    <div class="runtime-grid" id="runtime-grid"></div>
+    <div class="runtime-modules" id="runtime-modules"></div>
+    <div class="runtime-history" id="runtime-history"></div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<div class="float-panel-view" id="float-git" data-float-id="git" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 9v6M18 9a4 4 0 0 1-4 4H9"/></svg>
+    <span class="fp-title">Git 版本控制</span>
+    <span class="fp-sub">仓库：<b id="git-repo-label">—</b></span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" data-refresh-git title="刷新"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="git" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body git-body-wrap">
+    <div class="git-toolbar">
+      <span class="git-branch-chip" title="当前分支"><span class="gbn" id="git-branch">—</span><span class="gbs" id="git-branch-sub"></span></span>
+      <span style="flex:1"></span>
+      <span class="git-init-wrap" id="git-init-wrap"></span>
+    </div>
+    <div class="git-body" id="git-body"></div>
+    <div class="git-commits-wrap">
+      <div class="git-section"><span class="git-section-label">提交历史</span><span class="git-section-count blue" id="git-commit-count">0</span></div>
+      <div class="git-commits" id="git-commits"></div>
+    </div>
+  </div>
+  <div class="git-diff" id="git-diff" style="display:none;">
+    <div class="git-diff-head">
+      <b id="git-diff-title">差异</b>
+      <span style="flex:1"></span>
+      <button class="btn btn-sm btn-icon" data-git-close-diff title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="git-diff-view" id="git-diff-view"></div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<div class="float-panel-view" id="float-patterntest" data-float-id="patterntest" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+    <span class="fp-title">Lua 模式测试</span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="patterntest" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body pt-body" style="padding:12px; overflow-y:auto;">
+    <div class="pt-intro">基于 Fengari 真实 Lua 5.3 语义执行 <code>string.find / match / gmatch / gsub</code>，结果与运行时完全一致。</div>
+    <div class="pt-func-group" id="pt-func-group">
+      <button class="pt-func-btn active" data-func="find">find</button>
+      <button class="pt-func-btn" data-func="match">match</button>
+      <button class="pt-func-btn" data-func="gmatch">gmatch</button>
+      <button class="pt-func-btn" data-func="gsub">gsub</button>
+    </div>
+    <div class="pt-input-row">
+      <label class="pt-input-label" for="pt-pattern">模式</label>
+      <input class="form-control" id="pt-pattern" placeholder="如 %d+ 或 (%w+)%s*(%w+)">
+    </div>
+    <div class="pt-input-row">
+      <label class="pt-input-label" for="pt-input">测试字符串</label>
+      <input class="form-control" id="pt-input" placeholder="输入要匹配的字符串">
+    </div>
+    <div class="pt-result-card empty" id="pt-result">在上方输入 Lua 模式与测试字符串，结果会实时显示在这里</div>
+    <div class="pt-examples-section">
+      <div class="pt-refs-title">实用示例（点击自动填入）</div>
+      <div class="pt-examples" id="pt-examples"></div>
+    </div>
+    <div class="pt-refs-section">
+      <div class="pt-refs-title">常用模式参考</div>
+      <div class="pt-refs-grid" id="pt-refs"></div>
+    </div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<div class="float-panel-view" id="float-codestats" data-float-id="codestats" style="display:none;">
+  <div class="float-panel-head" data-drag>
+    <svg class="ui-icon fp-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+    <span class="fp-title">代码统计</span>
+    <span style="flex:1"></span>
+    <button class="btn btn-sm btn-icon fp-btn" data-refresh="codestats" title="刷新"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+    <button class="btn btn-sm btn-icon fp-btn" data-close-panel="codestats" title="关闭"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="float-panel-body" id="codestats-body" style="overflow-y:auto;">
+    <div class="cm-empty">打开 .lua 文件后，此处显示代码统计数据</div>
+  </div>
+  <div class="float-resize-grip"></div>
+</div>
+
+<!-- Search Panel -->
+<div class="search-panel" id="search-panel" style="display:none;">
+  <div class="search-head">
+    <input class="form-control" id="search-input" placeholder="在所有文件中搜索..." autocomplete="off" spellcheck="false">
+    <button class="btn btn-sm btn-icon" id="search-close" title="关闭"><svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+  </div>
+  <div class="search-results" id="search-results"></div>
+</div>
+
+<!-- Drag & Drop Overlay -->
+<div class="drop-overlay" id="drop-overlay">
+  <div class="drop-inner">
+    <div class="drop-icon"><svg class="ui-icon" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg></div>
+    <div class="drop-title">松开以打开 Lua 文件</div>
+    <div class="drop-hint">支持 .lua / .txt 文本文件</div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- Modal Root -->
+<div id="modal-root"></div>
+
+<!-- Command Palette -->
+<div class="palette-overlay" id="palette-overlay">
+  <div class="palette">
+    <div class="palette-input-wrap">
+      <span class="palette-prompt">⌨</span>
+      <input class="palette-input" id="palette-input" placeholder="输入命令或关键词...（↑↓ 选择，Enter 执行，Esc 关闭）" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="palette-list" id="palette-list"></div>
+    <div class="palette-footer">
+      <span>ILua 命令面板</span>
+      <span class="palette-hint" id="palette-hint"></span>
+    </div>
+  </div>
+</div>
+
+<!-- Context Menu -->
+<div class="context-menu" id="context-menu"></div>
+
+<!-- App Scripts (load order: utils → fs → storage → app → ui → editor-setup module) -->
+<script src="js/utils.js?v=3"></script>
+<script src="js/fs.js?v=2"></script>
+<script src="js/storage.js?v=4"></script>
+<script src="js/app.js?v=12"></script>
+<script src="js/semantics.js?v=1"></script>
+<script src="js/ui.js?v=7"></script>
+<script src="js/git.js?v=2"></script>
+<script src="js/shell.js?v=2"></script>
+<script src="js/desktop.js?v=1"></script>
+<script type="module" src="js/editor-setup.js?v=4"></script>
+</body>
+</html>

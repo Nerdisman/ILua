@@ -1,0 +1,15 @@
+{
+  "name": "ilua",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ILua 离线优先的本地 Lua IDE（Tauri 桌面打包）",
+  "scripts": {
+    "tauri": "tauri",
+    "dev:web": "npx --yes http-server -p 8091 -c-1 .",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
